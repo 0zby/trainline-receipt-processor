@@ -3,6 +3,7 @@ name: Build Windows EXE
 on:
   push:
     branches: [master]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
   workflow_dispatch:
 
 permissions:
@@ -65,3 +66,24 @@ jobs:
           path: dist/ReceiptManager.exe
           if-no-files-found: error
           retention-days: 30
+
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ReceiptManager-Windows-x64
+          path: dist
+
+      - name: Publish the tested Windows executable
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/ReceiptManager.exe \
+            --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Receipt Manager $GITHUB_REF_NAME" --generate-notes
