@@ -51,7 +51,7 @@ def extract_departure_date(text: str) -> str | None:
 
         if travel_date >= payment_date:
             if travel_date.strftime("%a") == weekday:
-                return travel_date.strftime("%-d.%-m.%y")
+                return f"{travel_date.day}.{travel_date.month}.{travel_date:%y}"
 
     return None
 
