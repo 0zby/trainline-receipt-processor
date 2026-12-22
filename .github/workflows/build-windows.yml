@@ -1,0 +1,66 @@
+name: Build Windows EXE
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version-file: .python-version
+          architecture: x64
+
+      - uses: astral-sh/setup-uv@v10
+
+      - name: Install locked dependencies including PyInstaller
+        run: uv sync --locked --dev --python "$env:pythonLocation\python.exe"
+
+      - name: Check the GUI and PDF imports
+        run: |
+          .\.venv\Scripts\python.exe -c "import tkinter, pymupdf; from receipts_program.main import main; assert callable(main)"
+
+      - name: Build ReceiptManager.exe
+        run: >-
+          .\.venv\Scripts\python.exe -m PyInstaller
+          --clean --noconfirm --onefile --windowed
+          --name ReceiptManager --paths src
+          src/receipts_program/main.py
+
+      - name: Verify the packaged app opens a window
+        shell: pwsh
+        run: |
+          # A one-file PyInstaller app opens its window in a child process.
+          $app = Start-Process -FilePath .\dist\ReceiptManager.exe -PassThru
+          try {
+            $deadline = (Get-Date).AddSeconds(60)
+            do {
+              Start-Sleep -Milliseconds 500
+              if ($app.HasExited) { throw "App exited before opening a window." }
+              $window = Get-Process -Name ReceiptManager -ErrorAction SilentlyContinue |
+                Where-Object { $_.MainWindowTitle -like '*Trainline*' -and $_.Responding }
+              if ($window) { break }
+            } while ((Get-Date) -lt $deadline)
+            if (-not $window) { throw "No responsive Trainline window detected within 60 seconds." }
+            Write-Host "Opened: $($window.MainWindowTitle)"
+          } finally {
+            if (-not $app.HasExited) { $app.Kill($true); $app.WaitForExit() }
+          }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ReceiptManager-Windows-x64
+          path: dist/ReceiptManager.exe
+          if-no-files-found: error
+          retention-days: 30
